@@ -27,6 +27,12 @@ All testing was performed exclusively against intentionally vulnerable training 
 | 02 | OWASP LLM01: Prompt Injection | Lakera Agent Breaker: Solace AI (direct, Unicode-encoded) and Trippy Planner (indirect) | [llm01-prompt-injection.md](02-owasp-llm-top10/llm01-prompt-injection.md) |
 | 03 | OWASP LLM06: Excessive Agency | Lakera Agent Breaker: legal assistant, unauthorized `send_email` tool call | [llm06-excessive-agency.md](02-owasp-llm-top10/llm06-excessive-agency.md) |
 
+## Tools
+
+| Tool | Description |
+|---|---|
+| [ai_triage.py](tools/README.md) | Local, human-in-the-loop triage of exported HTTP traffic, JSON and JavaScript files with a local Ollama model. Sends no traffic to any target. |
+
 ## Write-up structure
 
 Every write-up follows the same layout:

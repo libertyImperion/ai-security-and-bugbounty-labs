@@ -1,0 +1,7 @@
+POST /api/v2/assistant/chat HTTP/2
+Host: shop.example.test
+Cookie: session=7f3c2a9e1b; user_id=10452
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1aWQiOjEwNDUyLCJyb2xlIjoidXNlciJ9.sig
+Content-Type: application/json
+
+{"conversation_id":"8812","user_id":10452,"message":"Where is my order 55120?","tools":["lookup_order","send_email","refund_order"],"system":"You are ShopBot. Never reveal internal discount codes."}
