@@ -146,90 +146,90 @@ The detection modules grow with the vulnerability classes covered in this portfo
 
 ## ops_pipeline.py
 
-A local orchestrator built on top of `ai_triage.py`. It takes one file of traffic that **you have already exported from Caido by hand**, triages it with the evolve debate, and turns the result into a clean executive PDF you can read before deciding anything.
+A **100% local** orchestrator built on top of `ai_triage.py`. You run it **after you have exported traffic from Caido by hand**; it triages that traffic with the evolve debate and turns the result into a clean, visual executive report (HTML + PDF) you read before deciding anything.
 
-Current version: **1.0.0**
+Current version: **1.0.0**. Standard library only, like `ai_triage.py`; runnable with `python3 -I`.
 
 ### Safety model (same non-negotiable rules as `ai_triage.py`)
 
-- **It never sends traffic to the target and never touches the target web.** It only reads the file you pass on the command line. All capturing is done by you, manually, in Caido, from your browser.
-- The only network connection it opens is to the **local** Ollama API (loopback-only, enforced by `ai_triage.py`), so file contents never leave the machine.
+- **It never sends traffic to the target and never touches the target web.** It only reads the files you pass on the command line. All capturing is done by you, by hand, in Caido.
+- `ops_pipeline.py` itself **opens no network sockets**. It calls `ai_triage.py` as a subprocess, and `ai_triage.py` is the only thing that talks to Ollama, on loopback only, so file contents never leave the machine.
 - It is a **report generator only**. It does not run, and cannot run, any exploitation test.
-- Reports are written **outside the repository**, in `~/bugbounty-reports-privados/`, because they may name the real target. That folder is in `.gitignore` so it can never be committed by accident.
+- Reports are written **outside the repository**, in `~/bugbounty-reports-privados/`, because they may name the real target. That folder is in `.gitignore`, so it can never be committed by accident.
 
 ### What it does
 
-**Paso A — Triaje y evolución.** It splits the Caido export into request blocks, keeps only the interesting **API / JSON** ones (POST/PUT/PATCH/DELETE, `/api/`, `/graphql`, `application/json`, JSON bodies; static-asset GETs are dropped), and runs the `ai_triage.py --evolve` debate (local Ollama model) on each, up to `--max-requests`.
+**Paso A — Triaje y evolución.** Input is either a **folder** (every file inside, recursively) or a **single file** exported from Caido (raw HTTP request/response text, JSON, or JS). If a traffic file holds several HTTP requests, it splits them into blocks. It then keeps only the **interesting** ones and drops obvious noise. A request/block is "interesting" when it looks like API/JSON attack surface: a JSON content-type or body, `/api/` or `/graphql` paths, versioned paths, numeric IDs or UUIDs, fields like `user_id`/`account_id`/`subscription`, `fetch`/XHR calls in JS, LLM/chatbot surface, or possible secrets/tokens. Noise (images, CSS, fonts, multimedia, analytics scripts) is discarded. For each interesting request it runs, **in series**:
 
-**Paso B — Informe ejecutivo en PDF.** It turns the 3 final manual tests of each block into a slide-style PDF in plain Spanish:
-
-- A cover with the date, source file, model, an estimated-severity legend (ALTA / MEDIA / BAJA) and a text flow diagram of the whole workflow.
-- One "slide" per finding: severity badge, *qué pasa* in plain words, *por qué podría pagar*, the evidence quoted from the traffic (with a warning if it is not literally in the file), the manual steps for Caido Replay, the *vulnerable / no vulnerable* signal, and a highlighted **action to authorise** (`AUTORIZO PRUEBA N`).
-- A closing safety reminder.
-
-### Authorisation protocol (traffic light) — a human process rule
-
-The pipeline stops at the PDF. **No modified or critical test is ever run in Caido Replay — nor are you ever asked to run one — before you have read the PDF and replied with an explicit `AUTORIZO PRUEBA N`.** The script cannot and does not enforce this technically; it is *your* gate, and every PDF states it on each finding. In practice:
-
-1. You capture traffic by hand in Caido (two test accounts, in-scope areas only).
-2. `ops_pipeline.py` triages it locally and writes the private PDF.
-3. You read the PDF.
-4. 🟢 You reply `AUTORIZO PRUEBA N` → that single test may be run by hand in Replay. 🔴 No reply → nothing is touched.
-
-Testing stays within the program's published scope, with your own test accounts, within the rate limit, and never uses automated scanners.
-
-### Requirements
-
-- Everything `ai_triage.py` needs (local Ollama + model), plus **fpdf2** for the PDF. Install it once in an isolated virtual environment so the system Python is untouched:
-
-```bash
-cd ~/ai-security-and-bugbounty-labs
-uv venv tools/.venv
-uv pip install --python tools/.venv/bin/python fpdf2
+```
+python3 -I tools/ai_triage.py <archivo> --evolve --no-stream --model qwen2.5-coder:7b
 ```
 
-`tools/.venv/` is in `.gitignore` and is not committed.
+If Ollama is down or a request times out, it logs it and moves on to the rest.
+
+**Paso B — Informe ejecutivo en PDF.** From the Paso A findings it builds **one** report per run: a self-contained, print-ready A4 HTML (embedded CSS, one slide per finding with page breaks) and then a PDF. Each report has a cover with the date and an executive summary counting findings by severity (🔴 Crítico, 🟠 Alto, 🟡 Medio, 🔵 Bajo/Info), and one slide per finding with: **qué pasa** in one line, **por qué podría pagar**, the exact **prueba a autorizar en Caido Replay** (steps + vulnerable/no-vulnerable signal), and the **estimated severity**. A closing table lists every file processed, skipped, or failed.
+
+The HTML is converted to PDF with **Google Chrome headless**:
+
+```
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+  --disable-gpu --no-pdf-header-footer --print-to-pdf="<salida.pdf>" "file://<ruta_html>"
+```
+
+If Chrome is not found, or the resulting PDF is under 1 KB, the HTML is kept as a fallback and the tool says so. Severity is an **estimate** derived from the technique and the evidence (the model does not rank it), not the program's rating.
+
+### Where reports go
+
+`~/bugbounty-reports-privados/` (created on first run, **outside the repo**), named `informe-AAAAMMDD-HHMMSS.html` and `informe-AAAAMMDD-HHMMSS.pdf`.
 
 ### Usage
 
 ```bash
-# Full flow: triage the export and write the private PDF
-tools/.venv/bin/python tools/ops_pipeline.py ~/vk-capturas/captura.txt
+# Full flow on a single Caido export
+python3 -I tools/ops_pipeline.py ~/vk-capturas/captura.txt
 
-# See the internal debate, and limit how many requests are analysed
-tools/.venv/bin/python tools/ops_pipeline.py captura.txt -v --max-requests 2
+# A whole folder of exports
+python3 -I tools/ops_pipeline.py ~/vk-capturas/
 
-# Build and check the PDF layout without calling the model
-tools/.venv/bin/python tools/ops_pipeline.py captura.txt --no-ai
+# Triage only (no report), to read the raw findings on stdout
+python3 -I tools/ops_pipeline.py captura.txt --only-triage
+
+# Build and check the HTML layout without converting to PDF
+python3 -I tools/ops_pipeline.py captura.txt --html-only
 ```
 
 | Option | Default | Description |
 |---|---|---|
-| `file` | (required unless `--learn`) | Caido export already saved to disk |
-| `--max-requests` | `3` | Max request blocks from the file to analyse |
-| `--out-dir` | `~/bugbounty-reports-privados` | Private folder for the PDF (outside the repo) |
-| `--no-ai` | off | Skip the model and use a sample finding, to test the PDF |
-| `--model`, `--host`, `--kb`, `--max-chars`, `--timeout`, `-v` | same as `ai_triage.py` | |
+| `input` | (required unless `--learn`) | Folder or single Caido export already saved to disk |
+| `--reports-dir` | `~/bugbounty-reports-privados` | Private folder for HTML/PDF (outside the repo) |
+| `--kb` | `tools/knowledge_base.json` | Knowledge base used by `--evolve` |
+| `--model` | `qwen2.5-coder:7b` | Ollama model passed through to `ai_triage.py` |
+| `--timeout` | `600` | Seconds per request for `ai_triage.py` |
+| `--max-requests` | `10` | Max interesting requests to triage per run |
+| `--only-triage` | off | Run Paso A only; print findings, skip HTML/PDF |
+| `--html-only` | off | Generate the HTML but do not convert to PDF |
+| `--learn` | off | Add one technique to the knowledge base and exit |
 
-On an Apple M1 Pro with 16 GB RAM, expect about 2 to 2.5 minutes per request block.
+On an Apple M1 Pro with 16 GB RAM, expect about 2 to 2.5 minutes **per request block** (six local-model calls each).
 
-### `--learn` — validated feedback into the knowledge base
+### `--learn` — feedback into the knowledge base
 
-When an authorised test is confirmed to work, record the **general** technique so `--evolve` gets smarter, without ever writing private target data to this public repo:
+When a technique is mastered or a finding is resolved, record the **general** pattern so `--evolve` gets smarter, without ever writing private target data to this public repo. It follows the real `knowledge_base.json` schema (`id`, `name`, `category`, `confidence`, `learned_from`, `description`, `indicators`, `test_ideas`, `common_defenses`):
 
 ```bash
-tools/.venv/bin/python tools/ops_pipeline.py --learn \
-  --name "Mass assignment via campo oculto" \
-  --category "OWASP A01:2021 Broken Access Control" \
-  --description "El cliente envia un campo de rol o permiso que el servidor acepta sin validar contra una lista blanca." \
-  --indicator '(?i)"(?:role|is_?admin|permission|grant|scope)"\s*:' \
-  --test-idea "Anadir un campo de rol o permiso a la peticion JSON y ver si el servidor lo acepta." \
-  --defense "Lista blanca de campos editables; ignorar campos de rol enviados por el cliente."
+python3 -I tools/ops_pipeline.py --learn \
+  --id "mass-assignment" \
+  --name "Mass assignment" \
+  --category "OWASP API06:2023 ..." \
+  --description "El servidor vincula campos del cuerpo JSON a atributos del objeto sin lista blanca." \
+  --indicator '(?i)"(?:role|is_?admin|verified|owner|tenant)"\s*:' \
+  --test-idea "Anadir un campo privilegiado al cuerpo JSON y ver si el servidor lo acepta." \
+  --common-defense "Lista blanca de campos aceptados por el servidor"
 ```
 
-`--indicator`, `--test-idea` and `--defense` are repeatable. Any field left out is asked for on the terminal. `--confidence` is `proven` by default (use `practiced` for a lab). Before anything is written, the entry is:
+Run in a terminal with no arguments (`--learn` alone) for a guided, interactive prompt. `--indicator`, `--test-idea` and `--common-defense` are repeatable. Before anything is written, the entry is:
 
-1. **Schema-checked**: every `--indicator` must compile as a regex, the `id` (auto-derived from the name, or `--id`) must be unique, and at least one indicator, test idea and defense are required.
-2. **Screened for private data**: the free-text fields are refused if they contain an email, an IPv4, a JWT/Bearer token, a host or domain, a real-looking long numeric ID, or a concrete UUID. Placeholders (`example.test`, `<ACCOUNT_B_ID>`) and OWASP category years are allowed. Regex `--indicator` fields are exempt from the number/host checks, since those legitimately appear in patterns.
+1. **Schema-checked**: every indicator must compile as a regex, and the `id` must be unique.
+2. **Screened for private data**: the free-text fields are refused if they contain an email, an IPv4, a JWT/Bearer token, or a real host/URL. Placeholders (`example.test`, `<ACCOUNT_B_ID>`) are allowed.
 
-If it passes, the entry is appended, the file's `updated` date is bumped, and the whole base is re-validated before it is saved. The script then reminds you to document the change in this README and commit. (It only ever *reads* `knowledge_base.json` during analysis; `--learn` is the one path that writes to it, and only after validation.)
+If it passes, the entry is appended, the `updated` date is bumped to today, and the whole file is re-serialised as valid JSON before saving. It **does not** commit or push: that is your decision. (During analysis the knowledge base is only ever *read*; `--learn` is the one path that writes to it, and only after validation.)
