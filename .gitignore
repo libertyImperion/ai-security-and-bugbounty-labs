@@ -1,0 +1,24 @@
+# --- Private bug bounty reports: NEVER commit ---
+# ops_pipeline.py writes PDFs here (outside the repo by default). This guard
+# covers any copy that ends up inside the repo tree. These may name real targets.
+bugbounty-reports-privados/
+/bugbounty-reports-privados/
+reports/
+*.report.pdf
+informe_*.pdf
+
+# Local capture exports (raw Caido traffic)
+vk-capturas/
+*.caido
+
+# Isolated Python environment for the PDF dependency (fpdf2)
+tools/.venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.json.tmp
+
+# macOS
+.DS_Store

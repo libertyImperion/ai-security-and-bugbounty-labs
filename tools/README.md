@@ -141,3 +141,95 @@ The detection modules grow with the vulnerability classes covered in this portfo
 
 - **1.1.0**: `--evolve` mode (attacker, defender and arbiter, two generations, 3 final manual tests) and `knowledge_base.json` with five techniques. Ollama calls now ignore proxies and redirects, and `cloud` models are refused.
 - **1.0.0**: First release. Modules A (IDOR / Broken Access Control), B (hidden endpoints, secrets and internal routes), C (LLM / chatbot attack surface) and D (manual Caido tests). Loopback-only enforcement, truncation of large files, streaming output and optional Markdown report.
+
+---
+
+## ops_pipeline.py
+
+A local orchestrator built on top of `ai_triage.py`. It takes one file of traffic that **you have already exported from Caido by hand**, triages it with the evolve debate, and turns the result into a clean executive PDF you can read before deciding anything.
+
+Current version: **1.0.0**
+
+### Safety model (same non-negotiable rules as `ai_triage.py`)
+
+- **It never sends traffic to the target and never touches the target web.** It only reads the file you pass on the command line. All capturing is done by you, manually, in Caido, from your browser.
+- The only network connection it opens is to the **local** Ollama API (loopback-only, enforced by `ai_triage.py`), so file contents never leave the machine.
+- It is a **report generator only**. It does not run, and cannot run, any exploitation test.
+- Reports are written **outside the repository**, in `~/bugbounty-reports-privados/`, because they may name the real target. That folder is in `.gitignore` so it can never be committed by accident.
+
+### What it does
+
+**Paso A — Triaje y evolución.** It splits the Caido export into request blocks, keeps only the interesting **API / JSON** ones (POST/PUT/PATCH/DELETE, `/api/`, `/graphql`, `application/json`, JSON bodies; static-asset GETs are dropped), and runs the `ai_triage.py --evolve` debate (local Ollama model) on each, up to `--max-requests`.
+
+**Paso B — Informe ejecutivo en PDF.** It turns the 3 final manual tests of each block into a slide-style PDF in plain Spanish:
+
+- A cover with the date, source file, model, an estimated-severity legend (ALTA / MEDIA / BAJA) and a text flow diagram of the whole workflow.
+- One "slide" per finding: severity badge, *qué pasa* in plain words, *por qué podría pagar*, the evidence quoted from the traffic (with a warning if it is not literally in the file), the manual steps for Caido Replay, the *vulnerable / no vulnerable* signal, and a highlighted **action to authorise** (`AUTORIZO PRUEBA N`).
+- A closing safety reminder.
+
+### Authorisation protocol (traffic light) — a human process rule
+
+The pipeline stops at the PDF. **No modified or critical test is ever run in Caido Replay — nor are you ever asked to run one — before you have read the PDF and replied with an explicit `AUTORIZO PRUEBA N`.** The script cannot and does not enforce this technically; it is *your* gate, and every PDF states it on each finding. In practice:
+
+1. You capture traffic by hand in Caido (two test accounts, in-scope areas only).
+2. `ops_pipeline.py` triages it locally and writes the private PDF.
+3. You read the PDF.
+4. 🟢 You reply `AUTORIZO PRUEBA N` → that single test may be run by hand in Replay. 🔴 No reply → nothing is touched.
+
+Testing stays within the program's published scope, with your own test accounts, within the rate limit, and never uses automated scanners.
+
+### Requirements
+
+- Everything `ai_triage.py` needs (local Ollama + model), plus **fpdf2** for the PDF. Install it once in an isolated virtual environment so the system Python is untouched:
+
+```bash
+cd ~/ai-security-and-bugbounty-labs
+uv venv tools/.venv
+uv pip install --python tools/.venv/bin/python fpdf2
+```
+
+`tools/.venv/` is in `.gitignore` and is not committed.
+
+### Usage
+
+```bash
+# Full flow: triage the export and write the private PDF
+tools/.venv/bin/python tools/ops_pipeline.py ~/vk-capturas/captura.txt
+
+# See the internal debate, and limit how many requests are analysed
+tools/.venv/bin/python tools/ops_pipeline.py captura.txt -v --max-requests 2
+
+# Build and check the PDF layout without calling the model
+tools/.venv/bin/python tools/ops_pipeline.py captura.txt --no-ai
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `file` | (required unless `--learn`) | Caido export already saved to disk |
+| `--max-requests` | `3` | Max request blocks from the file to analyse |
+| `--out-dir` | `~/bugbounty-reports-privados` | Private folder for the PDF (outside the repo) |
+| `--no-ai` | off | Skip the model and use a sample finding, to test the PDF |
+| `--model`, `--host`, `--kb`, `--max-chars`, `--timeout`, `-v` | same as `ai_triage.py` | |
+
+On an Apple M1 Pro with 16 GB RAM, expect about 2 to 2.5 minutes per request block.
+
+### `--learn` — validated feedback into the knowledge base
+
+When an authorised test is confirmed to work, record the **general** technique so `--evolve` gets smarter, without ever writing private target data to this public repo:
+
+```bash
+tools/.venv/bin/python tools/ops_pipeline.py --learn \
+  --name "Mass assignment via campo oculto" \
+  --category "OWASP A01:2021 Broken Access Control" \
+  --description "El cliente envia un campo de rol o permiso que el servidor acepta sin validar contra una lista blanca." \
+  --indicator '(?i)"(?:role|is_?admin|permission|grant|scope)"\s*:' \
+  --test-idea "Anadir un campo de rol o permiso a la peticion JSON y ver si el servidor lo acepta." \
+  --defense "Lista blanca de campos editables; ignorar campos de rol enviados por el cliente."
+```
+
+`--indicator`, `--test-idea` and `--defense` are repeatable. Any field left out is asked for on the terminal. `--confidence` is `proven` by default (use `practiced` for a lab). Before anything is written, the entry is:
+
+1. **Schema-checked**: every `--indicator` must compile as a regex, the `id` (auto-derived from the name, or `--id`) must be unique, and at least one indicator, test idea and defense are required.
+2. **Screened for private data**: the free-text fields are refused if they contain an email, an IPv4, a JWT/Bearer token, a host or domain, a real-looking long numeric ID, or a concrete UUID. Placeholders (`example.test`, `<ACCOUNT_B_ID>`) and OWASP category years are allowed. Regex `--indicator` fields are exempt from the number/host checks, since those legitimately appear in patterns.
+
+If it passes, the entry is appended, the file's `updated` date is bumped, and the whole base is re-validated before it is saved. The script then reminds you to document the change in this README and commit. (It only ever *reads* `knowledge_base.json` during analysis; `--learn` is the one path that writes to it, and only after validation.)
