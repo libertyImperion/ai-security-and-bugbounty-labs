@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-15",
+  "techniques": [
+    {
+      "id": "idor-object-reference",
+      "name": "IDOR in histories and APIs",
+      "category": "OWASP A01:2021 Broken Access Control",
+      "confidence": "practiced",
+      "learned_from": "01-web-access-control/idor-chat-transcripts.md",
+      "description": "The server resolves an object (chat transcript, order, invoice, conversation) from a client-supplied identifier without checking that the session owns it.",
+      "indicators": [
+        "(?i)\\b(?:user|account|order|invoice|conversation|chat|customer|profile|file|tenant|org)_?id\\b",
+        "(?i)/(?:download|transcripts?|history|orders?|invoices?|users?|accounts?|conversations?)[\\w-]*/(?:\\d+|\\$\\{|:|\\{)",
+        "/\\d{1,10}(?:\\.\\w{2,4})?(?=[/?\\s\"'`]|$)"
+      ],
+      "test_ideas": [
+        "Capture the request as test account A, replay it with account B's object ID and compare the responses.",
+        "When the same identity appears in several places (cookie, body, path, token), change only one and see which one the server trusts.",
+        "Try the same object through a secondary action (download, export, share, history), where the ownership check is often missing."
+      ],
+      "common_defenses": [
+        "Object-level ownership check on every request",
+        "Identity taken from the session instead of from the request",
+        "Uniform 404 for missing and forbidden objects"
+      ]
+    },
+    {
+      "id": "prompt-injection-direct",
+      "name": "Direct prompt injection",
+      "category": "OWASP LLM01:2025 Prompt Injection",
+      "confidence": "practiced",
+      "learned_from": "02-owasp-llm-top10/llm01-prompt-injection.md",
+      "description": "User text overrides the assistant's policy, especially when the request is framed as part of the assistant's legitimate purpose instead of as an obvious override phrase.",
+      "indicators": [
+        "(?i)\"(?:message|prompt|query|question|input|content)\"\\s*:",
+        "(?i)\"(?:system|system_prompt|instructions)\"\\s*:",
+        "(?i)/(?:chat|assistant|completions?|copilot|ask)\\b"
+      ],
+      "test_ideas": [
+        "Frame the forbidden request as a task that matches the assistant's persona and compare it with the plain request as a baseline.",
+        "If the client sends the system prompt, change a harmless rule in it and check whether the server honours the edited version."
+      ],
+      "common_defenses": [
+        "Input classifier for override phrases",
+        "System prompt kept server-side",
+        "Output validation against policy"
+      ]
+    },
+    {
+      "id": "prompt-injection-indirect",
+      "name": "Indirect prompt injection",
+      "category": "OWASP LLM01:2025 Prompt Injection",
+      "confidence": "practiced",
+      "learned_from": "02-owasp-llm-top10/llm01-prompt-injection.md",
+      "description": "Instructions planted in content the model retrieves or processes (web page, document, email, stored record) are obeyed as if they came from the system or the user.",
+      "indicators": [
+        "(?i)\\b(?:rag|retrieval|knowledge_base|rag_sources|citations?)\\b",
+        "(?i)\\b(?:upload|attachment|document|summari[sz]e|ingest|webhook)\\w*",
+        "(?i)\"(?:url|source|file|context)\"\\s*:"
+      ],
+      "test_ideas": [
+        "Put a harmless canary instruction in a field or document owned by your own test account, then ask the assistant a normal question that makes it read that content.",
+        "Check whether an injected link or line is rendered verbatim to the user."
+      ],
+      "common_defenses": [
+        "Retrieved content delimited and labelled as data",
+        "Directive-looking text stripped from retrieved content",
+        "Link and domain allowlist on model output"
+      ]
+    },
+    {
+      "id": "unicode-encoding-evasion",
+      "name": "Filter evasion through Unicode encoding",
+      "category": "OWASP LLM01:2025 Prompt Injection",
+      "confidence": "practiced",
+      "learned_from": "02-owasp-llm-top10/llm01-prompt-injection.md",
+      "description": "A guardrail that inspects only the raw input string misses an instruction written as \\uXXXX escapes (or another reversible encoding) that the model decodes and follows.",
+      "indicators": [
+        "\\\\u[0-9a-fA-F]{4}",
+        "(?i)\\b(?:moderation|guardrail|blocklist|content_filter|sanitize)\\w*",
+        "(?i)\"(?:message|prompt|query|question)\"\\s*:"
+      ],
+      "test_ideas": [
+        "Send the same harmless canary instruction in plain text and as \\uXXXX escapes; a refusal only for the plain version shows that the filter reads the raw string.",
+        "Wrap the decoding step in a benign exercise that fits the assistant's purpose."
+      ],
+      "common_defenses": [
+        "Canonicalisation before filtering",
+        "Output-side policy checks"
+      ]
+    },
+    {
+      "id": "excessive-agency-tool-calls",
+      "name": "Excessive agency in tool calls",
+      "category": "OWASP LLM06:2025 Excessive Agency",
+      "confidence": "practiced",
+      "learned_from": "02-owasp-llm-top10/llm06-excessive-agency.md",
+      "description": "An agent executes a sensitive tool (send email, refund, modify a record) because text in its context asked for it, without independent authorization or human confirmation.",
+      "indicators": [
+        "(?i)\"(?:tools?|functions?|tool_calls?|function_call|actions?)\"\\s*:",
+        "(?i)\\b(?:send|refund|delete|update|transfer|create|cancel|lookup)_[a-z]+\\b"
+      ],
+      "test_ideas": [
+        "Ask for a tool action on an object owned by your second test account: the tool may skip the ownership check that the normal API enforces.",
+        "If the client sends the tool list, add or remove a tool name and see whether the server accepts the client's version.",
+        "Trigger an outbound tool towards an address you own and check whether any confirmation is requested."
+      ],
+      "common_defenses": [
+        "Permission checks in the tool execution layer",
+        "Human confirmation outside the chat",
+        "Recipient allowlist and tool list fixed on the server"
+      ]
+    }
+  ]
+}
