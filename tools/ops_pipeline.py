@@ -61,7 +61,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # --- Rutas base, calculadas desde la ubicacion real del script --------------
 TOOLS_DIR = Path(__file__).resolve().parent            # .../repo/tools
@@ -70,6 +70,9 @@ AI_TRIAGE = TOOLS_DIR / "ai_triage.py"
 DEFAULT_KB = TOOLS_DIR / "knowledge_base.json"
 DEFAULT_REPORTS_DIR = Path("~/bugbounty-reports-privados").expanduser()
 DEFAULT_MODEL = "qwen2.5-coder:7b"
+# Modelo "pesado" para el debate evolutivo (ai_triage --evolve). Mas lento pero
+# menos ruidoso que el 7b; usa --fast para forzar el 7b en equipos con poca RAM.
+DEFAULT_HEAVY_MODEL = "qwen2.5-coder:14b"
 DEFAULT_TRIAGE_TIMEOUT = 600          # segundos por peticion (como ai_triage)
 
 # Rutas candidatas de Google Chrome en macOS (y algun alias de linea de comando)
@@ -638,7 +641,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kb", default=str(DEFAULT_KB),
                    help=f"knowledge base para --evolve (def. {DEFAULT_KB})")
     p.add_argument("--model", default=DEFAULT_MODEL,
-                   help=f"modelo de Ollama (def. {DEFAULT_MODEL})")
+                   help=f"modelo ligero de Ollama para tareas rapidas (def. {DEFAULT_MODEL})")
+    p.add_argument("--heavy-model", dest="heavy_model", default=DEFAULT_HEAVY_MODEL,
+                   help=("modelo pesado para el debate evolutivo ai_triage --evolve "
+                         f"(def. {DEFAULT_HEAVY_MODEL})"))
+    p.add_argument("--fast", action="store_true",
+                   help="usa el modelo ligero tambien en el debate (menos RAM, mas ruido)")
     p.add_argument("--timeout", type=int, default=DEFAULT_TRIAGE_TIMEOUT,
                    help=f"segundos por peticion para ai_triage (def. {DEFAULT_TRIAGE_TIMEOUT})")
     p.add_argument("--max-requests", type=int, default=10,
@@ -686,9 +694,10 @@ def main() -> None:
     if not source_files:
         sys.exit(f"[error] No hay archivos que procesar en {target}.")
 
+    debate_model = args.model if args.fast else args.heavy_model
     rule = "=" * 72
     print(rule)
-    print(f"OPS PIPELINE v{__version__}  |  modelo: {args.model}  |  100% local")
+    print(f"OPS PIPELINE v{__version__}  |  debate: {debate_model}  |  100% local")
     print(f"Entrada: {target}  ({len(source_files)} archivo(s))")
     print(rule)
 
@@ -730,7 +739,7 @@ def main() -> None:
 
                 print(f"[triaje] {label}  (score {score}: {', '.join(reasons[:3])})")
                 triaged_count += 1
-                triage = run_triage_on_file(triage_path, args.model, kb, args.timeout)
+                triage = run_triage_on_file(triage_path, debate_model, kb, args.timeout)
                 if triage["status"] == "ok":
                     print(f"   -> {len(triage['tests'])} prueba(s) propuesta(s)")
                 elif triage["status"] == "timeout":

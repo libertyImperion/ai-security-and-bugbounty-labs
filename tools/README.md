@@ -233,3 +233,62 @@ Run in a terminal with no arguments (`--learn` alone) for a guided, interactive 
 2. **Screened for private data**: the free-text fields are refused if they contain an email, an IPv4, a JWT/Bearer token, or a real host/URL. Placeholders (`example.test`, `<ACCOUNT_B_ID>`) are allowed.
 
 If it passes, the entry is appended, the `updated` date is bumped to today, and the whole file is re-serialised as valid JSON before saving. It **does not** commit or push: that is your decision. (During analysis the knowledge base is only ever *read*; `--learn` is the one path that writes to it, and only after validation.)
+
+### Changelog — ops_pipeline.py
+
+- **1.1.0** — the heavy `--evolve` debate now runs on a larger local model by
+  default (`--heavy-model`, `qwen2.5-coder:14b`), which is slower but far less
+  noisy than the 7b. Use `--fast` to force the light `--model` (7b) on machines
+  with little RAM. The lighter model stays available for quick tasks.
+
+---
+
+## self_optimizer.py
+
+Local **self-improvement** module. It takes attack vectors the debate **threw
+away** (blocked by the defender, dropped by the arbiter) and uses the local
+heavy model to turn them into sharper, **generalised** attack *templates* stored
+in `tools/evolved_prompts.json`, so the attacker can reuse them in later runs.
+
+- **100 % local**: talks only to Ollama on loopback. No target, no cloud, no
+  weekly-quota spend.
+- **Privacy guard**: the repo is public, so every candidate template is refused
+  if it contains an email, IPv4, host/domain, URL, JWT, UUID or long id.
+  Templates must use placeholders (`<ENDPOINT>`, `<PARAM>`, `<ACCOUNT_B_ID>`,
+  `<TOKEN>`, `<PAYLOAD>`).
+
+```bash
+# Optimise from a file of discarded vectors
+python3 -I tools/self_optimizer.py --discarded descartes.json
+# Capture discards by running the debate on a Caido export (slower)
+python3 -I tools/self_optimizer.py --from-evolve ~/vk-capturas/foco --model qwen2.5-coder:14b
+# No discards yet? Seed generalised templates from the knowledge base
+python3 -I tools/self_optimizer.py
+```
+
+`evolved_prompts.json` schema: `{schema_version, updated, templates:[{id,
+technique_id, category, name, template, placeholders, when_to_use, why_it_pays,
+rationale, generation, source}]}`. Re-running bumps a template's `generation`.
+It **does not** commit or push.
+
+---
+
+## video_explainer.py
+
+Turns a slide script (JSON) into a **narrated MP4 class**, 100 % locally on
+macOS, so a private finding becomes a teaching video:
+
+- Slides: HTML → PNG with **qlmanage** (Quick Look, built into macOS).
+- Voice: Spanish via **`say`** (voice `Monica` by default) → AIFF.
+- Assembly: image + audio per slide, concatenated with **ffmpeg**.
+
+No browser, no internet, no cloud TTS. Keep the output **outside** the public
+repo (defaults under `~/bugbounty-reports-privados/`).
+
+```bash
+python3 -I tools/video_explainer.py guion.json \
+  --out ~/bugbounty-reports-privados/clase.mp4 --voice Monica
+```
+
+Script format: `{voice, rate, background, slides:[{kicker, title, bullets[],
+note, narration}]}`. Each slide is a 1200×1200 frame; `narration` is read aloud.
