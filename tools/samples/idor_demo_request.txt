@@ -1,0 +1,5 @@
+GET /api/bookmarks?userId=1001 HTTP/1.1
+Host: 127.0.0.1:8099
+User-Agent: visual-copilot-lab/1.0
+Accept: application/json
+Authorization: Bearer tok-alice-A

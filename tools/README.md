@@ -292,3 +292,70 @@ python3 -I tools/video_explainer.py guion.json \
 
 Script format: `{voice, rate, background, slides:[{kicker, title, bullets[],
 note, narration}]}`. Each slide is a 1200×1200 frame; `narration` is read aloud.
+
+---
+
+## visual_copilot.py
+
+**Agente Visual Local (Modo Caligrafía)** — a slow, visible, human-braked
+copilot for practising access-control tests (IDOR / Broken Access Control).
+
+Current version: **1.0.0**
+
+Given one HTTP request exported from Caido, it prepares a variant that swaps the
+*account A* identifier for the *account B* identifier, opens Chromium **headed**
+and in **slow motion** (`headless=False`, `slow_mo=1500`) routed through your
+Caido proxy (`127.0.0.1:8080`), and **always stops before sending**. Nothing
+leaves your machine until *you* press ENTER; Ctrl+C cancels. A local LLM
+(Ollama, `qwen2.5-coder:14b` by default) narrates, in plain language, what
+changes and how to read the response — in an advisory role only.
+
+### Safety model
+
+- **Local by default.** Only `127.0.0.1`, `localhost`, `::1` and `*.test` are
+  allowed. Any other host requires `--i-have-authorization` *and* typing the
+  full host to confirm it is in scope. No real target is ever hard-coded.
+- **One request per run.** No scanners, no loops, no noise.
+- **The human has the brake.** The exact request is printed and the tool blocks
+  on ENTER before a single byte is sent. The AI only assists; it never sends or
+  "confirms" anything on its own.
+- **No AI false positives.** The substitution is mechanical and shown as a diff;
+  a `200` with another account's data is flagged as a *possible* IDOR **to be
+  validated by hand** before anything is written up.
+
+### Requirements
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install playwright && python -m playwright install chromium
+ollama pull qwen2.5-coder:14b   # optional; --no-ollama skips narration
+```
+
+### Practise locally first (included lab)
+
+A deliberately vulnerable demo server and a sample request live under
+`tools/samples/`. The server never touches the network beyond loopback.
+
+```bash
+# Terminal 1 — the local lab (intentional IDOR)
+python3 tools/samples/idor_demo_server.py
+
+# Terminal 2 — drive the copilot against it, no proxy needed
+python3 tools/visual_copilot.py \
+    --request tools/samples/idor_demo_request.txt \
+    --scheme http --from-id 1001 --to-id 1002 --no-proxy
+```
+
+Account A's session token (`tok-alice-A`) requesting `userId=1002` returns
+account B's private bookmarks (`crossAccount: true`) — the IDOR, confirmed in a
+safe sandbox.
+
+### Real use (authorised, in-scope targets only)
+
+```bash
+python3 tools/visual_copilot.py --request exported_request.txt \
+    --from-id <ID_A> --to-id <ID_B>        # routes through Caido on :8080
+```
+
+Useful flags: `--dry-run` (show and open the browser but never send),
+`--no-proxy`, `--slow-mo <ms>`, `--no-ollama`, `--scheme http|https`.
